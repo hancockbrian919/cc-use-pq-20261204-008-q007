@@ -4,6 +4,7 @@ import { activeMember, personBy, roomRole } from '../identity/roster.mjs';
 import { checkSignature, signBody } from '../trust/signatures.mjs';
 import { canonical, code, expect, fields, hash, one, sha, text, utc } from '../trust/values.mjs';
 import { declarationBy } from './declarations.mjs';
+import { jointState, jointWorkBy } from './joint.mjs';
 
 const audiences = ['classroom', 'showcase'];
 
@@ -41,7 +42,8 @@ export function issueCertificate(db, ctx, raw) {
     material: item.material, assistance: item.assistance, revision: item.revision, issued: ctx.at, expires,
   };
   const signature = signBody(signing, 'certificate', body);
-  db.run('INSERT INTO certificates VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)',
+  db.run('INSERT INTO certificates(id,declaration,work,member,consent,audience,pseudonym,issued,expires,body,signature,reviewed_by,revoked,reason) ' +
+    'VALUES(?,?,NULL,NULL,NULL,?,?,?,?,?,?,?,NULL,NULL)',
     ctx.id, item.id, audience, alias, ctx.at, expires, canonical(body), signature, ctx.actor);
   return { body, signature };
 }
@@ -49,6 +51,7 @@ export function issueCertificate(db, ctx, raw) {
 export function currentState(db, entry, at) {
   if (entry.revoked !== null) return 'withdrawn';
   if (at >= entry.expires) return 'expired';
+  if (entry.work !== null) return jointState(db, entry);
   const statement = declarationBy(db, entry.declaration);
   const session = sessionBy(db, statement.session);
   const who = personBy(db, statement.person);
@@ -60,24 +63,48 @@ export function currentState(db, entry, at) {
   return later ? 'superseded' : 'current';
 }
 
-export function checkCertificate(db, actor, presented, audience, at) {
+function presentedBody(presented) {
   fields(presented, ['body', 'signature']);
   const body = presented.body;
-  fields(body, ['schema', 'site', 'id', 'room', 'audience', 'alias', 'material', 'assistance', 'revision', 'issued', 'expires']);
+  expect(body && Object.getPrototypeOf(body) === Object.prototype, 'object', '需要 JSON 对象');
+  if (body.schema === 1) {
+    fields(body, ['schema', 'site', 'id', 'room', 'audience', 'alias', 'material', 'assistance', 'revision', 'issued', 'expires']);
+  } else if (body.schema === 2) {
+    fields(body, ['schema', 'site', 'id', 'room', 'audience', 'work', 'alias', 'scope', 'material', 'members',
+      'revision', 'issued', 'expires']);
+    code(body.work);
+    text(body.scope, 60);
+    expect(Array.isArray(body.members) && body.members.length >= 2 && body.members.length <= 12,
+      'certificate_members', '署名范围条目不符');
+    for (const member of body.members) {
+      fields(member, ['alias', 'scope']);
+      sha(member.alias);
+      text(member.scope, 60);
+    }
+  } else {
+    expect(false, 'certificate_schema', '不支持的凭证版本');
+  }
   code(body.id);
   sha(body.alias);
   sha(body.material);
+  return body;
+}
+
+export function checkCertificate(db, actor, presented, audience, at) {
+  const body = presentedBody(presented);
   const who = roomRole(db, actor, code(body.room), ['audit', 'verifier']);
   const scope = one(audience, audiences);
   expect(scope === body.audience, 'audience', '凭证未签发给此使用场合');
   const site = db.get('SELECT site,public FROM settings WHERE singleton=1');
-  expect(body.schema === 1 && site.site === body.site, 'certificate_issuer', '凭证发行方不符');
+  expect(site.site === body.site, 'certificate_issuer', '凭证发行方不符');
   checkSignature(site.public, 'certificate', body, presented.signature);
   const record = certificateBy(db, body.id);
   expect(record.body === canonical(body) && record.signature === presented.signature, 'certificate_receipt', '签名件与原发行记录不同');
   const status = currentState(db, record, at);
-  return { id: record.id, alias: record.pseudonym, audience: record.audience, material: body.material,
+  const result = { id: record.id, alias: record.pseudonym, audience: record.audience, material: body.material,
     authentic: true, current: status === 'current', status, inspector: who.id };
+  if (record.work !== null) Object.assign(result, { work: record.work, scope: body.scope, members: body.members });
+  return result;
 }
 
 export function receiptCertificate(db, ctx, raw) {
@@ -100,8 +127,8 @@ function roleForReceipt(db, actor, packet) {
 export function revokeCertificate(db, ctx, raw) {
   fields(raw, ['kind', 'certificate', 'note']);
   const entry = certificateBy(db, raw.certificate);
-  const declaration = declarationBy(db, entry.declaration);
-  roomRole(db, ctx.actor, declaration.room, ['reviewer', 'admin']);
+  const room = entry.declaration !== null ? declarationBy(db, entry.declaration).room : jointWorkBy(db, entry.work).room;
+  roomRole(db, ctx.actor, room, ['reviewer', 'admin']);
   expect(entry.revoked === null, 'certificate_withdrawn', '凭证已经撤回');
   db.run('UPDATE certificates SET revoked=?,reason=? WHERE id=?', ctx.at, text(raw.note), entry.id);
   return { certificate: entry.id, status: 'withdrawn' };

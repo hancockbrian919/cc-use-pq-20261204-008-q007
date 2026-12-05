@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { signBody, makeKey } from '../src/trust/signatures.mjs';
-import { at, declaration, issue, presence, review, room, roster, setupIdentity } from './fixture.mjs';
+import { hash } from '../src/trust/values.mjs';
+import { at, declaration, issue, jointConsent, jointOpen, presence, review, room, roster, setupIdentity, signedAct } from './fixture.mjs';
 
 const cli = fileURLToPath(new URL('../src/main.mjs', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'classroom-desk-'));
@@ -55,10 +56,52 @@ try {
   const historical = view('certificate-chain', { certificate: packet.body.id, material: first.material }, 30);
   assert.equal(historical.proof.proofValid, true);
   assert.equal(historical.status, 'identity-changed');
-  const audit = view('audit', {}, 30);
+  const peer = setupIdentity(put, 'student-b', 'east', 31);
+  const peerSession = presence(put, peer, 'east-b', 'peer', 34);
+  const material = hash('合成共同作品-验收');
+  const scheme = [[who.id, '设计'], [peer.id, '实现']];
+  const recovered = { ...who, key };
+  const opened = put('joint-open', who.id, 37,
+    jointOpen('joint-open', replacement, recovered, { counter: 1, topic: 'joint-piece', material, members: scheme }));
+  assert.equal(opened.revision, 1);
+  assert.deepEqual(opened.awaiting, [who.id, peer.id].sort());
+  put('joint-consent-a', who.id, 38,
+    jointConsent('joint-consent-a', replacement, recovered, { counter: 2, topic: 'joint-piece', material, members: scheme, scope: '设计' }));
+  put('joint-consent-b', peer.id, 39,
+    jointConsent('joint-consent-b', peerSession, peer, { counter: 1, topic: 'joint-piece', material, members: scheme, scope: '实现' }));
+  const jointEvidence = view('joint-proof', { work: 'joint-open' }, 40, 'reviewer');
+  assert.ok(jointEvidence.consents.every((row) => row.proofValid && row.status === 'applicable'));
+  put('joint-review', 'reviewer', 41, { kind: 'joint-review', work: 'joint-open', material, decision: 'accept', note: '共同签认齐全' });
+  const jointIssued = put('joint-issue', 'reviewer', 42, { kind: 'joint-issue', work: 'joint-open', audience: 'showcase', ends: at(2000) });
+  assert.equal(jointIssued.certificates.length, 2);
+  for (const cert of jointIssued.certificates) {
+    assert.ok(!JSON.stringify(cert.body).includes(who.id) && !JSON.stringify(cert.body).includes(peer.id));
+  }
+  const jointCertOf = (person) => jointIssued.certificates.find((row) => row.member === person);
+  const jointPacket = (person) => { const cert = jointCertOf(person); return { body: cert.body, signature: cert.signature }; };
+  const jointFair = put('joint-fair', 'reviewer', 43, { kind: 'exhibit', room: 'east', label: '共同作品验收展',
+    starts: at(45), ends: at(300), capacity: 2, desks: ['desk-b'] });
+  put('joint-fair-ok', 'admin', 44, { kind: 'approve-exhibit', exhibit: jointFair.exhibit, note: '核准共同展' });
+  put('joint-arrival-a', 'checker', 46, { kind: 'exhibit-checkin', exhibit: jointFair.exhibit, desk: 'desk-b', certificate: jointPacket(who.id) });
+  put('joint-arrival-b', 'checker', 47, { kind: 'exhibit-checkin', exhibit: jointFair.exhibit, desk: 'desk-b', certificate: jointPacket(peer.id) });
+  const withdrawn = put('joint-withdraw', peer.id, 48,
+    signedAct('joint-withdraw', peerSession, peer, 2, { kind: 'joint-withdraw', work: 'joint-open', reason: '退出后续展示' }));
+  assert.equal(withdrawn.status, 'withdrawn');
+  assert.equal(view('verify', { certificate: jointPacket(peer.id), audience: 'showcase' }, 49, 'checker').status, 'withdrawn');
+  assert.equal(view('verify', { certificate: jointPacket(who.id), audience: 'showcase' }, 49, 'checker').status, 'current');
+  assert.equal(view('exhibit', { exhibit: jointFair.exhibit }, 49).attended, 2);
+  const jointEdition = put('joint-edition', 'admin', 50, { kind: 'status-edition', room: 'east', audience: 'showcase', seconds: 100 });
+  const offlineJoint = run(['offline-verify', at(51)], {
+    publicKey: init.publicKey, certificate: jointPacket(who.id), edition: jointEdition,
+    scope: { site: init.site, room: 'east', audience: 'showcase' },
+  });
+  assert.equal(offlineJoint.eligibleAtEdition, true);
+  const audit = view('audit', {}, 52);
   assert.equal(audit.status, 'verified');
   console.log(JSON.stringify({ arrival: signedIn.seatsLeft, closed: isolated.sessions.length, denied: rejected.code,
-    replacementEpoch: replacement.epoch, historical: historical.proof.proofValid, verified: audit.through }));
+    replacementEpoch: replacement.epoch, historical: historical.proof.proofValid,
+    joint: { issued: jointIssued.certificates.length, attended: 2, withdrawn: withdrawn.certificate, offline: offlineJoint.eligibleAtEdition },
+    verified: audit.through }));
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

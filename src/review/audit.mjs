@@ -24,9 +24,22 @@ function discrepancy(db) {
       'WHERE d.person<>s.person OR d.room<>s.room OR d.counter>s.counter OR d.submitted<s.opened OR d.submitted>=s.expires'],
     ['certificate-review', "SELECT c.id AS id FROM certificates c JOIN declarations d ON d.id=c.declaration " +
       "WHERE d.reviewer<>c.reviewed_by OR d.decision IS NOT 'accept' OR c.issued<d.decided OR c.expires<=c.issued"],
+    ['joint-certificate-review', "SELECT c.id AS id FROM certificates c JOIN joint_works w ON w.id=c.work " +
+      "WHERE w.reviewer<>c.reviewed_by OR w.decision IS NOT 'accept' OR c.issued<w.decided OR c.expires<=c.issued"],
+    ['joint-consent-scope', 'SELECT j.id AS id FROM joint_consents j JOIN sessions s ON s.id=j.session ' +
+      'WHERE j.person<>s.person OR j.room<>s.room OR j.credential<>s.credential OR j.epoch<>s.epoch ' +
+      'OR j.counter>s.counter OR j.signed<s.opened OR j.signed>=s.expires'],
+    ['joint-member-evidence', "SELECT w.id AS id FROM joint_works w WHERE w.decision='accept' AND EXISTS (" +
+      'SELECT 1 FROM joint_members m WHERE m.work=w.id AND NOT EXISTS (' +
+      'SELECT 1 FROM joint_consents j WHERE j.room=w.room AND j.topic=w.topic AND j.person=m.person ' +
+      'AND j.material=w.material AND j.members=w.members AND j.scope=m.scope AND j.signed<=w.decided))'],
+    ['joint-proposal-scope', 'SELECT w.id AS id FROM joint_works w WHERE NOT EXISTS (' +
+      'SELECT 1 FROM joint_members m WHERE m.work=w.id AND m.person=w.proposer)'],
     ['arrival-scope', 'SELECT a.id AS id FROM exhibit_arrivals a JOIN exhibits e ON a.exhibit=e.id ' +
-      'JOIN certificates c ON a.certificate=c.id JOIN declarations d ON c.declaration=d.id ' +
-      "WHERE d.room<>e.room OR c.audience<>'showcase' OR a.alias<>c.pseudonym OR a.checked<c.issued " +
+      'JOIN certificates c ON a.certificate=c.id LEFT JOIN declarations d ON c.declaration=d.id ' +
+      'LEFT JOIN joint_works w ON w.id=c.work ' +
+      "WHERE COALESCE(d.room,w.room) IS NULL OR COALESCE(d.room,w.room)<>e.room OR c.audience<>'showcase' " +
+      'OR a.alias<>c.pseudonym OR a.checked<c.issued ' +
       'OR a.checked>=c.expires OR a.checked<e.starts OR a.checked>=e.ends ' +
       'OR (e.closed IS NOT NULL AND a.checked>e.closed)'],
     ['exhibit-capacity', 'SELECT e.id AS id FROM exhibits e WHERE (SELECT COUNT(*) FROM exhibit_arrivals a ' +

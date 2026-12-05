@@ -1,6 +1,7 @@
 import { role, roomBy, roomRole } from '../identity/roster.mjs';
 import { personBy } from '../identity/roster.mjs';
 import { certificateBy, currentState } from '../work/certificates.mjs';
+import { consentState, jointWorkBy, schemeOf } from '../work/joint.mjs';
 import { code, expect, fields, integer, one } from '../trust/values.mjs';
 
 export function reviewInbox(db, ctx, raw) {
@@ -40,7 +41,19 @@ export function identityImpact(db, ctx, raw) {
       .map((row) => row.id);
     const issued = db.all('SELECT c.id FROM certificates c JOIN declarations d ON d.id=c.declaration WHERE d.person=? AND d.room=? ORDER BY c.id',
       person.id, id).map(({ id }) => ({ id, status: currentState(db, certificateBy(db, id), ctx.at) }));
-    rows.push({ id, challenges, sessions, pending, issued, current: issued.filter((row) => row.status === 'current').length });
+    const joint = db.all('SELECT c.id FROM certificates c JOIN joint_works w ON w.id=c.work WHERE c.member=? AND w.room=? ORDER BY c.id',
+      person.id, id).map((row) => ({ id: row.id, status: currentState(db, certificateBy(db, row.id), ctx.at) }));
+    const jointAwaiting = db.all('SELECT w.id FROM joint_works w JOIN joint_members m ON m.work=w.id ' +
+      'WHERE m.person=? AND w.room=? AND w.decision IS NULL ' +
+      'AND w.revision=(SELECT MAX(revision) FROM joint_works x WHERE x.room=w.room AND x.topic=w.topic) ORDER BY w.id', person.id, id)
+      .map((row) => row.id)
+      .filter((workId) => {
+        const work = jointWorkBy(db, workId);
+        const member = schemeOf(db, workId).find((row) => row.person === person.id);
+        return member && consentState(db, work, member).state !== 'applicable';
+      });
+    rows.push({ id, challenges, sessions, pending, issued, current: issued.filter((row) => row.status === 'current').length,
+      joint, jointAwaiting });
   }
   return { person: person.id, epoch: person.epoch, suspended: person.suspended, items: rows,
     next: items.length > limit ? rows.at(-1).id : null };

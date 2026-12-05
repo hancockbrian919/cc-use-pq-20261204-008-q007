@@ -1,6 +1,7 @@
 import { roomBy, roomRole, personBy, role } from '../identity/roster.mjs';
 import { certificateBy, checkCertificate, currentState } from '../work/certificates.mjs';
 import { declarationBy } from '../work/declarations.mjs';
+import { jointWorkBy } from '../work/joint.mjs';
 import { sessionBy } from '../ceremony/sessions.mjs';
 import { credentialBy } from '../identity/credentials.mjs';
 import { checkSignature } from '../trust/signatures.mjs';
@@ -39,7 +40,7 @@ export function personView(db, ctx, args) {
   };
 }
 
-function verifyPresence(db, session, key) {
+export function verifyPresence(db, session, key) {
   const challenge = db.get('SELECT * FROM challenges WHERE id=?', session.challenge);
   const { site } = db.get('SELECT site FROM settings WHERE singleton=1');
   expect(challenge && challenge.closed === session.opened && challenge.proved !== null &&
@@ -85,8 +86,8 @@ export function verifyView(db, ctx, args) {
 export function receiptView(db, ctx, args) {
   fields(args, ['certificate'], ['after', 'limit']);
   const cert = certificateBy(db, args.certificate);
-  const statement = declarationBy(db, cert.declaration);
-  roomRole(db, ctx.actor, statement.room, ['audit', 'verifier']);
+  const room = cert.declaration !== null ? declarationBy(db, cert.declaration).room : jointWorkBy(db, cert.work).room;
+  roomRole(db, ctx.actor, room, ['audit', 'verifier']);
   const after = args.after === undefined ? '' : code(args.after);
   const limit = integer(args.limit ?? 20, 1, 50);
   const rows = db.all('SELECT id,verifier,slot,checked FROM verifications WHERE certificate=? AND id>? ORDER BY id LIMIT ?',

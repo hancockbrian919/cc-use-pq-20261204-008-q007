@@ -1,8 +1,10 @@
 import { personBy, role, roomBy, roomRole } from '../identity/roster.mjs';
 import { certificateBy, currentState } from '../work/certificates.mjs';
+import { jointWorkBy } from '../work/joint.mjs';
 import { code, expect, fields, integer, sha } from '../trust/values.mjs';
 import { checkSignature } from '../trust/signatures.mjs';
 import { declarationProof } from './status.mjs';
+import { jointProof } from './joint.mjs';
 
 export function inspectRecovery(db, ctx, raw) {
   fields(raw, ['recovery']);
@@ -35,6 +37,7 @@ export function certificateChain(db, ctx, raw) {
   fields(raw, ['certificate', 'material']);
   role(db, ctx.actor, ['audit']);
   const cert = certificateBy(db, raw.certificate);
+  if (cert.work !== null) return jointChain(db, ctx, cert, raw);
   const packet = { body: JSON.parse(cert.body), signature: cert.signature };
   const { site, public: key } = db.get('SELECT site,public FROM settings');
   checkSignature(key, 'certificate', packet.body, packet.signature);
@@ -46,6 +49,23 @@ export function certificateChain(db, ctx, raw) {
   'chain_material', '发行件与原身份声明和审核决定不一致');
   return { certificate: cert.id, issued: cert.issued, status: currentState(db, cert, ctx.at), withdrawnAt: cert.revoked,
     expires: cert.expires, signedMaterial: proof.material, scope: cert.audience, proof,
+    occasions: db.get('SELECT COUNT(*) AS count FROM verifications WHERE certificate=?', cert.id).count,
+    arrivals: db.get('SELECT COUNT(*) AS count FROM exhibit_arrivals WHERE certificate=?', cert.id).count };
+}
+
+function jointChain(db, ctx, cert, raw) {
+  const packet = { body: JSON.parse(cert.body), signature: cert.signature };
+  const { site, public: key } = db.get('SELECT site,public FROM settings');
+  checkSignature(key, 'certificate', packet.body, packet.signature);
+  const work = jointWorkBy(db, cert.work);
+  expect(packet.body.site === site && packet.body.id === cert.id && packet.body.work === work.id &&
+    packet.body.material === work.material && packet.body.material === sha(raw.material) &&
+    packet.body.alias === cert.pseudonym && packet.body.audience === cert.audience &&
+    packet.body.revision === work.revision && packet.body.issued === cert.issued && packet.body.expires === cert.expires &&
+    cert.reviewed_by === work.reviewer && work.decision === 'accept',
+  'chain_material', '发行件与共同作品方案和审核决定不一致');
+  return { certificate: cert.id, issued: cert.issued, status: currentState(db, cert, ctx.at), withdrawnAt: cert.revoked,
+    expires: cert.expires, signedMaterial: work.material, scope: cert.audience, work: work.id, proof: jointProof(db, work),
     occasions: db.get('SELECT COUNT(*) AS count FROM verifications WHERE certificate=?', cert.id).count,
     arrivals: db.get('SELECT COUNT(*) AS count FROM exhibit_arrivals WHERE certificate=?', cert.id).count };
 }

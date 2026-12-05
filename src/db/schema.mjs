@@ -60,12 +60,35 @@ CREATE TABLE IF NOT EXISTS declarations (
   reviewer TEXT REFERENCES staff, decision TEXT, decided INTEGER, note TEXT,
   UNIQUE(person,room,topic,revision)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS joint_works (
+  id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, topic TEXT NOT NULL,
+  revision INTEGER NOT NULL, previous TEXT REFERENCES joint_works, material TEXT NOT NULL,
+  members TEXT NOT NULL, opened INTEGER NOT NULL, session TEXT NOT NULL REFERENCES sessions,
+  proposer TEXT NOT NULL REFERENCES people, counter INTEGER NOT NULL, signature TEXT NOT NULL,
+  reviewer TEXT REFERENCES staff, decision TEXT, decided INTEGER, note TEXT,
+  UNIQUE(room,topic,revision)
+) STRICT;
+CREATE TABLE IF NOT EXISTS joint_members (
+  work TEXT NOT NULL REFERENCES joint_works, person TEXT NOT NULL REFERENCES people,
+  scope TEXT NOT NULL, PRIMARY KEY(work,person)
+) STRICT;
+CREATE TABLE IF NOT EXISTS joint_consents (
+  id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, topic TEXT NOT NULL,
+  person TEXT NOT NULL REFERENCES people, material TEXT NOT NULL, members TEXT NOT NULL,
+  scope TEXT NOT NULL, session TEXT NOT NULL REFERENCES sessions,
+  credential TEXT NOT NULL REFERENCES credentials, epoch INTEGER NOT NULL,
+  counter INTEGER NOT NULL, signature TEXT NOT NULL, signed INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS consent_lookup ON joint_consents(room,topic,person,material,members,scope);
 CREATE TABLE IF NOT EXISTS certificates (
-  id TEXT PRIMARY KEY, declaration TEXT NOT NULL UNIQUE REFERENCES declarations,
+  id TEXT PRIMARY KEY, declaration TEXT UNIQUE REFERENCES declarations,
+  work TEXT REFERENCES joint_works, member TEXT REFERENCES people, consent TEXT REFERENCES joint_consents,
   audience TEXT NOT NULL, pseudonym TEXT NOT NULL, issued INTEGER NOT NULL,
   expires INTEGER NOT NULL, body TEXT NOT NULL, signature TEXT NOT NULL,
-  reviewed_by TEXT NOT NULL REFERENCES staff, revoked INTEGER, reason TEXT
+  reviewed_by TEXT NOT NULL REFERENCES staff, revoked INTEGER, reason TEXT,
+  UNIQUE(work,member)
 ) STRICT;
+CREATE INDEX IF NOT EXISTS joint_issued ON certificates(work) WHERE work IS NOT NULL;
 CREATE TABLE IF NOT EXISTS verifications (
   id TEXT PRIMARY KEY, certificate TEXT NOT NULL REFERENCES certificates,
   verifier TEXT NOT NULL REFERENCES staff, audience TEXT NOT NULL,

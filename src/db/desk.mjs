@@ -7,6 +7,8 @@ import { startChallenge, proveChallenge, witnessChallenge, cancelChallenge } fro
 import { endSession, exitSession, sweepSeats } from '../ceremony/sessions.mjs';
 import { decideDeclaration, recordDeclaration } from '../work/declarations.mjs';
 import { issueCertificate, receiptCertificate, revokeCertificate } from '../work/certificates.mjs';
+import { consentJointWork, issueJointCertificates, openJointWork, reviewJointWork, reviseJointWork, withdrawJointMember }
+  from '../work/joint.mjs';
 import { declarationProof, lookupMaterial, receiptView, personView, roomView, studentView, verifyView } from '../review/status.mjs';
 import { audit, origin, timeline, traceBody } from '../review/audit.mjs';
 import { canonical, code, expect, fields, hash, random, text, utc } from '../trust/values.mjs';
@@ -14,6 +16,7 @@ import { proposeExhibit, openExhibit, closeExhibit, exhibitCheckin, exhibitView 
 import { editionView, issueEdition } from '../review/status-edition.mjs';
 import { identityImpact, reviewInbox, reviewRevision } from '../review/operations.mjs';
 import { certificateChain, inspectRecovery, seatHistory } from '../review/custody.mjs';
+import { jointInboxView, jointProofView, jointWorkView } from '../review/joint.mjs';
 import { decideSeatCheck, recordSeatCheck, seatRepairView } from '../ceremony/maintenance.mjs';
 import { makeKey } from '../trust/signatures.mjs';
 
@@ -24,6 +27,8 @@ const actions = new Map([
   ['challenge', startChallenge], ['prove', proveChallenge], ['witness', witnessChallenge], ['cancel-challenge', cancelChallenge],
   ['seat-check', recordSeatCheck], ['review-seat-check', decideSeatCheck],
   ['exit', exitSession], ['end', endSession], ['sweep', sweepSeats], ['declare', recordDeclaration], ['review', decideDeclaration], ['issue', issueCertificate],
+  ['joint-open', openJointWork], ['joint-revise', reviseJointWork], ['joint-consent', consentJointWork],
+  ['joint-review', reviewJointWork], ['joint-issue', issueJointCertificates], ['joint-withdraw', withdrawJointMember],
   ['receipt', receiptCertificate], ['revoke', revokeCertificate],
   ['exhibit', proposeExhibit], ['approve-exhibit', openExhibit], ['close-exhibit', closeExhibit],
   ['exhibit-checkin', exhibitCheckin], ['status-edition', issueEdition],
@@ -32,6 +37,7 @@ const views = new Map([
   ['seat-checks', seatRepairView], ['seat-history', seatHistory], ['certificate-chain', certificateChain], ['recovery-case', inspectRecovery],
   ['room', roomView], ['person', personView], ['declaration-proof', declarationProof], ['verify', verifyView],
   ['exhibit', exhibitView], ['edition', editionView], ['review-inbox', reviewInbox],
+  ['joint-work', jointWorkView], ['joint-inbox', jointInboxView], ['joint-proof', jointProofView],
   ['impact', identityImpact], ['revisions', reviewRevision], ['receipts', receiptView], ['my-declarations', studentView], ['material-index', lookupMaterial], ['audit', audit], ['timeline', timeline],
 ]);
 

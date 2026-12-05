@@ -1,5 +1,5 @@
 import { checkSignature, signBody } from '../trust/signatures.mjs';
-import { canonical, code, expect, fields, integer, one, sha, hash } from '../trust/values.mjs';
+import { canonical, code, expect, fields, integer, one, sha, hash, text } from '../trust/values.mjs';
 import { roomBy, roomRole } from '../identity/roster.mjs';
 import { currentState } from '../work/certificates.mjs';
 
@@ -9,8 +9,9 @@ const maxEditionLifetime = 10 * 60000;
 const maxItems = 500;
 
 function rowsFor(db, room, audience) {
-  return db.all('SELECT c.* FROM certificates c JOIN declarations d ON d.id=c.declaration ' +
-    'WHERE d.room=? AND c.audience=? ORDER BY c.id LIMIT ?', room, audience, maxItems + 1);
+  return db.all('SELECT c.* FROM certificates c LEFT JOIN declarations d ON d.id=c.declaration ' +
+    'LEFT JOIN joint_works w ON w.id=c.work WHERE COALESCE(d.room,w.room)=? AND c.audience=? ORDER BY c.id LIMIT ?',
+    room, audience, maxItems + 1);
 }
 
 export function issueEdition(db, ctx, raw) {
@@ -75,8 +76,24 @@ export function offlineStatus(publicKey, presented, editionRaw, scope, at) {
   'edition_stale', '状态册未生效、已经过期或早于独立保存的检查点');
   fields(presented, ['body', 'signature']);
   const passport = presented.body;
-  fields(passport, ['schema', 'site', 'id', 'room', 'audience', 'alias', 'material', 'assistance', 'revision', 'issued', 'expires']);
-  expect(passport.schema === 1 && passport.site === edition.site && passport.room === edition.room &&
+  if (passport.schema === 1) {
+    fields(passport, ['schema', 'site', 'id', 'room', 'audience', 'alias', 'material', 'assistance', 'revision', 'issued', 'expires']);
+  } else if (passport.schema === 2) {
+    fields(passport, ['schema', 'site', 'id', 'room', 'audience', 'work', 'alias', 'scope', 'material', 'members',
+      'revision', 'issued', 'expires']);
+    code(passport.work);
+    text(passport.scope, 60);
+    expect(Array.isArray(passport.members) && passport.members.length >= 2 && passport.members.length <= 12,
+      'certificate_members', '署名范围条目不符');
+    for (const member of passport.members) {
+      fields(member, ['alias', 'scope']);
+      sha(member.alias);
+      text(member.scope, 60);
+    }
+  } else {
+    expect(false, 'certificate_schema', '不支持的凭证版本');
+  }
+  expect(passport.site === edition.site && passport.room === edition.room &&
     passport.audience === edition.audience, 'edition_certificate_scope', '凭证与状态册场合不同');
   checkSignature(publicKey, 'certificate', passport, presented.signature);
   const match = edition.entries.find((entry) => entry.id === code(passport.id));

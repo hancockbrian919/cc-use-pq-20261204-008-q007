@@ -62,3 +62,30 @@ export function review(put, item, at, actor = 'reviewer', decision = 'accept') {
 export function issue(put, item, seconds, audience = 'showcase', actor = 'reviewer') {
   return put('issue-' + item.id, actor, seconds, { kind: 'issue', declaration: item.id, audience, ends: at(2000) });
 }
+
+export function jointScheme(pairs) {
+  return pairs.map(([person, scope]) => ({ person, scope }))
+    .sort((a, b) => (a.person < b.person ? -1 : a.person > b.person ? 1 : 0));
+}
+
+export function jointOpen(id, session, identity, options = {}) {
+  return signedAct(id, session, identity, options.counter ?? 1, {
+    kind: 'joint-open', topic: options.topic ?? 'joint-piece',
+    material: options.material ?? hash('合成共同作品-' + id), members: jointScheme(options.members),
+  });
+}
+
+export function jointRevise(id, session, identity, options) {
+  return signedAct(id, session, identity, options.counter, {
+    kind: 'joint-revise', topic: options.topic ?? 'joint-piece',
+    material: options.material ?? hash('合成共同作品-' + id), members: jointScheme(options.members),
+  });
+}
+
+export function jointConsent(id, session, identity, options) {
+  const members = jointScheme(options.members).map((row) => row.person);
+  return signedAct(id, session, identity, options.counter, {
+    kind: 'joint-consent', topic: options.topic ?? 'joint-piece', material: options.material,
+    members, scope: options.scope,
+  });
+}
